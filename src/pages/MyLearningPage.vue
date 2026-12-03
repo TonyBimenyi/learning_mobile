@@ -246,7 +246,7 @@
                 </span>
                 <h3>{{ t('offlineDownloads') }}</h3>
                 <p>
-                  Videos are stored inside the app sandbox for offline watching. They cannot be shared or opened outside the Twige app.
+                  Videos are stored inside the app sandbox for offline watching. They cannot be shared or opened outside the MenyAcademy app.
                 </p>
               </div>
 

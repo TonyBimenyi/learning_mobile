@@ -583,7 +583,7 @@ export default {
     const dictionary = computed(() => translations[settings.value.language] || translations.en);
 
     const avatarUrl = computed(() =>
-      user.value?.avatar || 'https://ui-avatars.com/api/?name=Twige&background=4f46e5&color=fff&size=200'
+      user.value?.avatar || 'https://ui-avatars.com/api/?name=MenyAcademy&background=4f46e5&color=fff&size=200'
     );
 
     const profileName = computed(() => user.value?.name || translate('learner'));
@@ -701,14 +701,14 @@ export default {
     const whatsappSupportUrl = computed(() => {
       const phone = (import.meta.env.VITE_SUPPORT_WHATSAPP || '').replace(/[^0-9]/g, '');
       if (!phone) return '';
-      const msg = encodeURIComponent(`Hello Twige Team, my account is ${user.value?.email || translate('student')}. I need help with my courses.`);
+      const msg = encodeURIComponent(`Hello MenyAcademy Team, my account is ${user.value?.email || translate('student')}. I need help with my courses.`);
       return `https://wa.me/${phone}?text=${msg}`;
     });
 
     const handleShareApp = async () => {
       const shareData = {
         title: translate('appNameFull'),
-        text: 'Learn practical tech and business skills on Twige with offline video downloads!',
+        text: 'Learn practical tech and business skills on MenyAcademy with offline video downloads!',
         url: import.meta.env.VITE_SHARE_URL || 'https://soma.bi',
       };
       if (typeof navigator !== 'undefined' && navigator.share) {

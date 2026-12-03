@@ -1429,12 +1429,27 @@ export default {
 
 <style scoped>
 .details-shell {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  /* Keep the unlocked lesson inside the viewport (no side scroll). */
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  overflow-x: hidden;
 }
 
 .details {
   display: grid;
-  gap: 18px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.hero,
+.vsc,
+.block,
+.lesson-list { min-width: 0; max-width: 100%; }
+
+/* The page player must fit its 16:9 frame on small screens. */
+.hero__frame :deep(.custom-video-player),
+.hero__frame :deep(.custom-video-player__media) {
+  min-height: 0;
 }
 .details > * { animation: section-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .details > *:nth-child(1) { animation-delay: 0.02s; }
@@ -1597,8 +1612,9 @@ export default {
 .vsc__status.is-error { background: var(--danger-soft); color: var(--danger); border-color: rgba(239, 68, 68, 0.25); }
 .vsc__title {
   margin: 0;
-  font-size: 1.5rem; font-weight: 800; line-height: 1.25;
+  font-size: 1.35rem; font-weight: 800; line-height: 1.25;
   color: var(--text-main);
+  overflow-wrap: anywhere;
 }
 .vsc__label {
   display: block;
@@ -1656,13 +1672,15 @@ export default {
 .vsc__notice.is-error { background: var(--danger-soft); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.25); }
 
 .vsc__cta {
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  margin: 0 -20px;
-  padding: 16px 20px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 14px 0;
   background: linear-gradient(120deg, var(--brand-soft), transparent 75%);
   border-top: 1px solid var(--line);
+  box-sizing: border-box;
 }
-.vsc__price { display: grid; gap: 2px; }
+.vsc__price { display: grid; gap: 2px; min-width: 0; }
 .vsc__price small {
   font-size: 0.66rem; font-weight: 800; letter-spacing: 0.09em;
   text-transform: uppercase; color: var(--text-muted);
@@ -1672,16 +1690,17 @@ export default {
 
 .vsc__download {
   position: relative;
-  display: flex; align-items: center; gap: 12px;
-  width: calc(100% + 40px);
-  margin: 0 -20px;
-  padding: 13px 20px 15px;
+  display: flex; align-items: center; gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 12px 0 14px;
   background: var(--surface-subtle);
   border-top: 1px solid var(--line);
   text-align: left;
   overflow: hidden;
   cursor: pointer;
   transition: background var(--transition-fast);
+  box-sizing: border-box;
 }
 .vsc__download:active { background: var(--surface-soft); }
 .vsc__dl-cancel {

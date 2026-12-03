@@ -8,7 +8,7 @@
             <i class="fa-solid fa-graduation-cap"></i>
           </div>
         </div>
-        <h1 class="splash-title">Twige Academy</h1>
+        <h1 class="splash-title">MenyAcademy</h1>
         <p class="splash-tagline">Learn. Grow. Succeed.</p>
         <div class="splash-loader">
           <div class="splash-loader-bar"></div>

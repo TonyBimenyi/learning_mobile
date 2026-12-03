@@ -1,6 +1,6 @@
 {
   "appId": "com.soma.academy",
-  "appName": "twige-academy-mobile",
+  "appName": "MenyAcademy",
   "webDir": "dist",
   "plugins": {
     "SplashScreen": {

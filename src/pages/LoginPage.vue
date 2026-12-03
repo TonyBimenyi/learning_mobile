@@ -272,7 +272,8 @@ export default {
 .auth-hero {
   position: relative;
   overflow: hidden;
-  padding: 22px 22px 52px;
+  /* Keep content clear of the Android status bar / notch. */
+  padding: calc(env(safe-area-inset-top, 0px) + 18px) 18px 28px;
   /* border-radius: var(--radius-2xl); */
   background: var(--brand-hero-gradient);
   color: #ffffff;
@@ -366,8 +367,8 @@ export default {
   position: relative;
   z-index: 1;
   display: grid;
-  gap: 10px;
-  margin-top: 28px;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .auth-hero__eyebrow {
@@ -387,7 +388,7 @@ export default {
 
 .auth-hero h1 {
   margin: 0;
-  font-size: 1.8rem;
+  font-size: 1.5rem;
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.15;
@@ -406,15 +407,15 @@ export default {
 .auth-card {
   position: relative;
   z-index: 2;
-  margin-top: -26px;
+  margin-top: -18px;
   margin-inline: 12px;
-  padding: 24px 20px 20px;
+  padding: 18px 18px 16px;
   border-radius: var(--radius-2xl);
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-card);
   display: grid;
-  gap: 20px;
+  gap: 14px;
 }
 
 .auth-tabs {
@@ -477,12 +478,12 @@ export default {
 
 .auth-form {
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 .auth-field {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .auth-field > span {

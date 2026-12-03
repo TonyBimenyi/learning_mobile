@@ -1,4 +1,4 @@
-# Twige Academy Mobile
+# MenyAcademy Mobile
 
 Ionic Vue mobile client for the Django e-learning backend in `../backend`.
 

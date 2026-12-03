@@ -1,5 +1,5 @@
 /**
- * Twige Academy Sandboxed Offline Storage Service
+ * MenyAcademy Sandboxed Offline Storage Service
  * Stores video blobs and full course/lesson metadata inside private browser/app IndexedDB & localStorage.
  * Videos are NOT saved to the device's public filesystem, gallery, or downloads folder,
  * preventing external extraction or file sharing while allowing full in-app offline playback.
@@ -195,7 +195,7 @@ export async function saveOfflineCourse(course) {
       thumbnail: offlineThumb || course.thumbnail,
       originalThumbnail: course.thumbnail,
       description: course.description || '',
-      instructor: course.instructor || 'Twige Academy',
+      instructor: course.instructor || 'MenyAcademy',
       duration: course.duration || '',
       level: course.level || 'All levels',
       category: course.category || 'General',
@@ -298,7 +298,7 @@ export async function getOfflineCourse(courseId) {
         id: idStr,
         title: first.courseTitle || 'Offline Course',
         thumbnail: first.courseThumbnail || '',
-        instructor: 'Twige Academy',
+        instructor: 'MenyAcademy',
         duration: '',
         level: 'All levels',
         category: 'General',
@@ -572,7 +572,7 @@ export async function downloadLessonVideo(lesson, course, onProgress = null) {
           title: String(course.title || ''),
           thumbnail: String(course.thumbnail || ''),
           description: String(course.description || ''),
-          instructor: String(course.instructor || 'Twige Academy'),
+          instructor: String(course.instructor || 'MenyAcademy'),
           duration: String(course.duration || ''),
           level: String(course.level || 'All levels'),
           category: String(course.category || 'General'),
