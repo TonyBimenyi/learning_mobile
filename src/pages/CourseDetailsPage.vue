@@ -425,7 +425,7 @@ import {
   startAfripayCheckout,
   updateDiscussion,
 } from '@/services/api';
-import { formatCurrency, getCategoryIcon } from '@/services/course-helpers';
+import { formatCurrency, getCategoryIcon, getPublicVideoUrl } from '@/services/course-helpers';
 import {
   cancelLessonDownload,
   deleteDownloadedLesson,
@@ -643,8 +643,11 @@ export default {
         paymentNoticeTone.value = 'warning';
         return;
       }
-      const streamUrl = lesson.streamUrl || (lesson.videoKey ? `/api/videos/stream/?key=${encodeURIComponent(lesson.videoKey)}` : '');
-      const videoUrl = streamUrl || lesson.videoUrl || lesson.source || '';
+      // Prefer the public bucket URL; the backend proxy only works when R2
+      // credentials are configured on the server (it returns 503 otherwise).
+      const publicUrl = getPublicVideoUrl(lesson, course.value);
+      const proxyUrl = lesson.streamUrl || (lesson.videoKey ? `/api/videos/stream/?key=${encodeURIComponent(lesson.videoKey)}` : '');
+      const videoUrl = publicUrl || proxyUrl || lesson.source || '';
       if (!videoUrl) {
         paymentNotice.value = translate('noVideoSource');
         paymentNoticeTone.value = 'error';
@@ -654,7 +657,12 @@ export default {
       if (downloadingLessonIds.value.has(lessonId)) return;
       downloadingLessonIds.value.set(lessonId, 0);
       try {
-        const payloadLesson = { ...lesson, streamUrl, videoUrl: lesson.videoUrl || streamUrl, lessonIndex: index };
+        const payloadLesson = {
+          ...lesson,
+          streamUrl: lesson.streamUrl || proxyUrl,
+          videoUrl: publicUrl || lesson.videoUrl || '',
+          lessonIndex: index,
+        };
         await downloadLessonVideo(payloadLesson, course.value, (percent) => {
           downloadingLessonIds.value.set(lessonId, percent);
         });
@@ -711,16 +719,34 @@ export default {
     const userAvatar = computed(() => user.value?.avatar || buildAvatar(user.value?.name));
     const userDisplayName = computed(() => user.value?.name || 'Learner');
 
+    // Many lessons only carry `videoKey` (the R2 object key) — the API does not
+    // always attach videoUrl/streamUrl. Prefer the public bucket URL derived
+    // from the course thumbnail origin; fall back to the backend proxy.
+    const lessonStreamUrl = (lesson = selectedLesson.value) => {
+      if (!lesson) return '';
+      if (lesson.streamUrl) return String(lesson.streamUrl);
+      const key = String(lesson.videoKey || '').trim().replace(/^\/+/, '');
+      return key ? '/api/videos/stream/?key=' + encodeURIComponent(key) : '';
+    };
+
+    const lessonDirectUrl = (lesson = selectedLesson.value) => {
+      const publicUrl = getPublicVideoUrl(lesson, course.value);
+      if (publicUrl) return publicUrl;
+      return (lesson && (lesson.videoUrl || lesson.source)) || '';
+    };
+
     const selectedLessonSource = computed(() => {
       if (offlineVideoUrl.value) return offlineVideoUrl.value;
       if (!selectedLesson.value) return '';
-      const direct = selectedLesson.value.videoUrl || selectedLesson.value.source || '';
-      const proxied = selectedLesson.value.streamUrl ? mediaUrl(selectedLesson.value.streamUrl) : '';
+      const direct = lessonDirectUrl();
+      const proxied = lessonStreamUrl() ? mediaUrl(lessonStreamUrl()) : '';
       return useProxyStream.value ? (proxied || direct) : (direct || proxied);
     });
 
     const hasDbVideo = computed(() => Boolean(
-      offlineVideoUrl.value || (selectedLesson.value && (selectedLesson.value.streamUrl || selectedLesson.value.videoUrl || selectedLesson.value.source)),
+      offlineVideoUrl.value || (selectedLesson.value && (
+        lessonDirectUrl() || lessonStreamUrl() || selectedLesson.value.source
+      )),
     ));
 
     const iframeUrl = computed(() => selectedLesson.value?.youtubeId
@@ -738,9 +764,37 @@ export default {
       return [...new Set(tags)].slice(0, 3);
     });
 
-    const hasCourseAccess = computed(() => course.value
-      ? course.value.hasAccess === true || Number(course.value.price || 0) === 0
-      : false);
+    const currentEnrollment = computed(() => {
+      if (!course.value) return null;
+      const matches = enrollments.value.filter((entry) => entry.courseId === course.value.id);
+      return (
+        matches.find((entry) => String(entry.paymentStatus || '').toLowerCase() === 'success')
+        || matches.find((entry) => !String(entry.paymentStatus || '').trim() || String(entry.paymentStatus || '').toLowerCase() === 'pending')
+        || matches[0]
+        || null
+      );
+    });
+
+    const enrollmentStatus = computed(() => {
+      const status = String(currentEnrollment.value?.paymentStatus || '').toLowerCase();
+      if (status === 'success') return 'success';
+      if (status === 'error' || status === 'failed') return 'error';
+      if (currentEnrollment.value) return 'pending';
+      return 'idle';
+    });
+
+    // `hasAccess` normally comes from the course API, where it is computed
+    // server-side from confirmed AfriPay callbacks. The enrollments endpoint is
+    // the same trusted server data: a `success` paymentStatus there means the
+    // callback has already landed, so unlock the player even when a cached
+    // course response still says `hasAccess: false` (e.g. the learner returned
+    // from the gateway to a page that was already open).
+    const hasCourseAccess = computed(() => {
+      if (!course.value) return false;
+      if (Number(course.value.price || 0) === 0) return true;
+      if (course.value.hasAccess === true) return true;
+      return enrollmentStatus.value === 'success' && Boolean(currentEnrollment.value);
+    });
     const canPlayLesson = (lesson) => hasCourseAccess.value || Boolean(lesson?.freePreview);
     const isCurrentLessonLocked = computed(() => !canPlayLesson(selectedLesson.value));
 
@@ -785,25 +839,6 @@ export default {
       const authorName = String(comment?.authorName || '').trim().toLowerCase();
       return Boolean(myName && authorName && myName === authorName);
     };
-
-    const currentEnrollment = computed(() => {
-      if (!course.value) return null;
-      const matches = enrollments.value.filter((entry) => entry.courseId === course.value.id);
-      return (
-        matches.find((entry) => String(entry.paymentStatus || '').toLowerCase() === 'success')
-        || matches.find((entry) => !String(entry.paymentStatus || '').trim() || String(entry.paymentStatus || '').toLowerCase() === 'pending')
-        || matches[0]
-        || null
-      );
-    });
-
-    const enrollmentStatus = computed(() => {
-      const status = String(currentEnrollment.value?.paymentStatus || '').toLowerCase();
-      if (status === 'success') return 'success';
-      if (status === 'error' || status === 'failed') return 'error';
-      if (currentEnrollment.value) return 'pending';
-      return 'idle';
-    });
 
     const enrollmentStatusLabel = computed(() => {
       if (enrollmentStatus.value === 'success') return translate('alreadyEnrolled');
@@ -901,7 +936,9 @@ export default {
       persistLessonProgress(currentVideoTime.value, currentVideoDuration.value, true);
     };
     const handleVideoError = () => {
-      if (!useProxyStream.value && selectedLesson.value?.streamUrl) {
+      // First failure: retry through the backend proxy (works when the public
+      // r2.dev URL is disabled but the server holds R2 credentials).
+      if (!useProxyStream.value && lessonStreamUrl()) {
         useProxyStream.value = true;
         return;
       }
@@ -1001,7 +1038,11 @@ export default {
 
     const enrollInCourse = async () => {
       if (enrollmentStatus.value === 'success') {
-        router.push('/my-learning');
+        // Already enrolled: bring the lesson player into view instead of
+        // sending the learner back to the dashboard. If access is still coming
+        // from a stale cached course, refresh it from the server first.
+        playerHero.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (course.value?.hasAccess !== true) refreshCourseAccess();
         return;
       }
       if (!getToken()) {
@@ -1226,7 +1267,7 @@ export default {
       } catch (_) {}
     };
 
-    const applyCourseData = (data) => {
+    const applyCourseData = (data, preserveSelection = false) => {
       if (!data) return false;
       course.value = data;
       warmRemoteOrigin(data.thumbnail);
@@ -1236,7 +1277,9 @@ export default {
         .filter((entry) => entry.courseId === data.id)
         .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime())[0];
       let initialIndex = 0;
-      if (qIndex !== null && !isNaN(qIndex) && data.curriculum?.[qIndex]) initialIndex = qIndex;
+      if (preserveSelection && data.curriculum?.[selectedLessonIndex.value]) {
+        initialIndex = selectedLessonIndex.value;
+      } else if (qIndex !== null && !isNaN(qIndex) && data.curriculum?.[qIndex]) initialIndex = qIndex;
       else if (latestEntry && data.curriculum?.[latestEntry.lessonIndex]) initialIndex = latestEntry.lessonIndex;
       selectedLessonIndex.value = initialIndex;
       selectedLesson.value = data.curriculum?.[initialIndex] || data.curriculum?.[0] || {
@@ -1250,6 +1293,18 @@ export default {
       questionForm.value.timeSec = currentVideoTime.value;
       isLoading.value = false;
       return true;
+    };
+
+    // Re-fetch the course so `hasAccess` is fresh from the server. Needed after
+    // the AfriPay return/deep link: the page can stay mounted with a
+    // pre-payment cached course, so the player controls never appear.
+    const refreshCourseAccess = async () => {
+      try {
+        const fresh = await getCourse(props.id);
+        if (fresh) applyCourseData(fresh, true);
+      } catch (err) {
+        console.warn('Could not refresh course access:', err);
+      }
     };
 
     onMounted(async () => {
@@ -1319,6 +1374,9 @@ export default {
         .then((e) => {
           enrollments.value = e || [];
           syncPaymentNotice();
+          if (enrollmentStatus.value === 'success' && course.value?.hasAccess !== true) {
+            refreshCourseAccess();
+          }
         })
         .catch(() => {});
     });
@@ -1338,8 +1396,23 @@ export default {
 
     watch(() => route.query.message, () => {
       syncPaymentNotice();
-      getCourse(props.id).then((data) => { if (data) applyCourseData(data); }).catch(() => {});
+      refreshCourseAccess();
       getEnrollments().then((e) => { enrollments.value = e || []; syncPaymentNotice(); }).catch(() => {});
+    });
+
+    // Returning from AfriPay can reuse this same route (only the query changes),
+    // so onMounted never runs again. Refresh both server signals to unlock the
+    // player for a course that was just paid for.
+    watch(() => route.query.afripay, (token) => {
+      if (!token) return;
+      getEnrollments()
+        .then((e) => {
+          enrollments.value = e || [];
+          syncPaymentNotice();
+          if (enrollmentStatus.value === 'success') refreshCourseAccess();
+        })
+        .catch(() => {});
+      refreshCourseAccess();
     });
 
     return {

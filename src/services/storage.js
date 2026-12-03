@@ -1,3 +1,5 @@
+import { CACHE_KEYS, cacheRemove } from './contentCache';
+
 const APP_KEYS = {
   settings: 'twige_settings',
   progress: 'twige_progress',
@@ -68,6 +70,12 @@ export function saveAuth(payload) {
     window.localStorage.setItem(APP_KEYS.token, payload.token);
   }
   if (payload?.user) {
+    // Enrollments belong to a specific account — never carry them over when a
+    // different user signs in.
+    const previous = readJson(APP_KEYS.user, null);
+    if (previous?.id && payload.user.id && previous.id !== payload.user.id) {
+      cacheRemove(CACHE_KEYS.enrollments);
+    }
     writeJson(APP_KEYS.user, payload.user);
   }
   emitUpdate('auth');
@@ -76,6 +84,7 @@ export function saveAuth(payload) {
 export function clearAuth() {
   window.localStorage.removeItem(APP_KEYS.token);
   window.localStorage.removeItem(APP_KEYS.user);
+  cacheRemove(CACHE_KEYS.enrollments);
   emitUpdate('auth');
 }
 
@@ -144,6 +153,7 @@ export function getContinueWatchingList() {
 
 export function clearCache() {
   Object.values(APP_KEYS).forEach((key) => window.localStorage.removeItem(key));
+  [CACHE_KEYS.homepage, CACHE_KEYS.courses, CACHE_KEYS.enrollments].forEach(cacheRemove);
   emitUpdate('cache');
 }
 

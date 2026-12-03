@@ -1,6 +1,21 @@
 <template>
   <ion-page>
     <ion-content :fullscreen="true" class="app-screen">
+      <!-- Pull down anywhere at the top to refresh the home feed. -->
+      <ion-refresher
+        slot="fixed"
+        class="home-refresher"
+        pull-factor="1"
+        pull-min="68"
+        pull-max="150"
+        @ionRefresh="handleRefresh"
+      >
+        <ion-refresher-content
+          pulling-icon="chevron-down-outline"
+          refreshing-spinner="crescent"
+        />
+      </ion-refresher>
+
       <div class="screen-shell">
         <!-- Hero Header Section -->
         <section class="home-hero">
@@ -268,7 +283,12 @@
 
 <script>
 import { translate } from '@/services/i18n';
-import { IonContent, IonPage } from '@ionic/vue';
+import {
+  IonContent,
+  IonPage,
+  IonRefresher,
+  IonRefresherContent,
+} from '@ionic/vue';
 import BottomNav from '@/components/BottomNav.vue';
 import CardSkeleton from '@/components/CardSkeleton.vue';
 import SkeletonLoader from '@/components/SkeletonLoader.vue';
@@ -280,7 +300,11 @@ import {
   getCategoryIcon,
   getVideoPreview,
 } from '@/services/course-helpers';
-import { getContinueWatchingList } from '@/services/storage';
+import { getContinueWatchingList, getStoredUser } from '@/services/storage';
+import { CACHE_KEYS, cacheIsFresh, cacheRead } from '@/services/contentCache';
+
+// Skip background revalidation while the cached feed is still this fresh.
+const HOME_CACHE_TTL = 5 * 60 * 1000;
 
 export default {
   name: 'HomePage',
@@ -288,6 +312,8 @@ export default {
     BottomNav,
     IonContent,
     IonPage,
+    IonRefresher,
+    IonRefresherContent,
     CardSkeleton,
     SkeletonLoader,
   },
@@ -295,15 +321,19 @@ export default {
     return {
       homepageContent: null,
       courses: [],
-      user: null,
+      // Paint the signed-in user's name immediately instead of "Learner".
+      user: getStoredUser(),
       searchQuery: '',
       continueWatching: getContinueWatchingList(),
       isLoading: true,
+      isRefreshing: false,
     };
   },
   computed: {
     firstName() {
-      return (this.user?.name || translate('learner')).split(' ')[0];
+      const name = String(this.user?.name || this.user?.firstName || '').trim();
+      if (name) return name.split(' ')[0];
+      return translate('learner');
     },
     userInitial() {
       return (this.firstName || 'L').charAt(0).toUpperCase();
@@ -329,6 +359,8 @@ export default {
     },
   },
   mounted() {
+    // Paint from the saved feed immediately, then revalidate quietly.
+    this.hydrateFromCache();
     this.loadHome();
     window.addEventListener('twige:update', this.handleStorageUpdate);
   },
@@ -348,18 +380,63 @@ export default {
       if (name.includes('data')) return 'theme-indigo';
       return 'theme-emerald';
     },
-    async loadHome() {
-      const [homepageContent, courses, user] = await Promise.all([
-        getHomepageContent().catch(() => null),
-        getCourses().catch(() => []),
-        getCurrentUser().catch(() => null),
-      ]);
+    hydrateFromCache() {
+      const storedUser = getStoredUser();
+      if (storedUser) this.user = storedUser;
+      const cachedHome = cacheRead(CACHE_KEYS.homepage);
+      const cachedCourses = cacheRead(CACHE_KEYS.courses);
+      if (cachedHome) this.homepageContent = cachedHome;
+      if (Array.isArray(cachedCourses) && cachedCourses.length) this.courses = cachedCourses;
+      if (cachedHome || (Array.isArray(cachedCourses) && cachedCourses.length)) {
+        // Never flash a skeleton over content we already have.
+        this.isLoading = false;
+      }
+    },
+    async loadHome({ force = false } = {}) {
+      // Already showing a fresh cached feed — don't hit the network again.
+      if (
+        !force
+        && this.courses.length
+        && cacheIsFresh(CACHE_KEYS.homepage, HOME_CACHE_TTL)
+        && cacheIsFresh(CACHE_KEYS.courses, HOME_CACHE_TTL)
+      ) {
+        this.isLoading = false;
+        this.continueWatching = getContinueWatchingList();
+        // Still refresh the greeting quietly; the feed itself is fresh.
+        getCurrentUser().then((user) => { if (user) this.user = user; }).catch(() => {});
+        return;
+      }
 
-      this.homepageContent = homepageContent;
-      this.courses = courses || [];
-      this.user = user;
-      this.continueWatching = getContinueWatchingList();
-      this.isLoading = false; // loading complete
+      try {
+        const [homepageContent, courses, user] = await Promise.all([
+          getHomepageContent().catch(() => null),
+          getCourses().catch(() => []),
+          getCurrentUser().catch(() => null),
+        ]);
+
+        if (homepageContent) this.homepageContent = homepageContent;
+        if (courses && courses.length) this.courses = courses;
+        if (user) this.user = user;
+      } finally {
+        this.continueWatching = getContinueWatchingList();
+        this.isLoading = false; // loading complete
+      }
+    },
+    async triggerRefresh() {
+      if (this.isRefreshing) return;
+      this.isRefreshing = true;
+      try {
+        await this.loadHome({ force: true });
+      } finally {
+        this.isRefreshing = false;
+      }
+    },
+    async handleRefresh(event) {
+      try {
+        await this.triggerRefresh();
+      } finally {
+        event?.target?.complete?.();
+      }
     },
     shortDescription(course) {
       const text = String(course.longDescription || course.description || '').trim();
@@ -395,6 +472,35 @@ export default {
 </script>
 
 <style scoped>
+/* Pull-to-refresh: keep the indicator above the page background on web too. */
+.home-refresher {
+  z-index: 5;
+  height: 68px;
+  color: var(--brand);
+  --background: transparent;
+}
+
+/* Glass pill that pops in around the pull spinner / chevron. */
+.home-refresher ion-refresher-content {
+  --color: var(--brand);
+  color: var(--brand);
+  width: 92px;
+  height: 46px;
+  margin: 12px auto 0;
+  padding-bottom: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-glass);
+  border: 1px solid var(--surface-glass-border);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(14px);
+  animation: refresherPop 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes refresherPop {
+  from { opacity: 0; transform: translateY(-8px) scale(0.82); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 /* Hero Section */
 .home-hero {
   display: grid;

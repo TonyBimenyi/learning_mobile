@@ -1,4 +1,5 @@
 import { clearAuth, getApiBaseUrl, getGuestId, getToken, saveAuth, getStoredUser } from './storage';
+import { CACHE_KEYS, cacheRead, cacheWrite } from './contentCache';
 
 // ─── Base URL ────────────────────────────────────────────────────────────────
 // Set in main.js via window.__APP_BASE_URL__
@@ -11,9 +12,23 @@ function getBaseUrl() {
 /** Build a full media/asset URL from a relative path. */
 export function mediaUrl(path) {
   if (!path) return '';
-  if (path.startsWith('http')) return path;
-  const base = getBaseUrl();
-  return `${base}${path.startsWith('/') ? '' : '/'}${path}`;
+  let url = String(path);
+  if (!url.startsWith('http')) {
+    const base = getBaseUrl();
+    url = `${base}${url.startsWith('/') ? '' : '/'}${url}`;
+  }
+  // <video>/<img> elements cannot send the `ngrok-skip-browser-warning` header
+  // that API calls use. Without this flag an ngrok free domain serves its
+  // interstitial HTML instead of the video, and the player reports
+  // "The element has no supported sources".
+  try {
+    const parsed = new URL(url, typeof window !== 'undefined' ? window.location.href : undefined);
+    if (/ngrok/i.test(parsed.hostname) && !parsed.searchParams.has('ngrok-skip-browser-warning')) {
+      parsed.searchParams.set('ngrok-skip-browser-warning', 'true');
+      url = parsed.toString();
+    }
+  } catch (_) {}
+  return url;
 }
 
 async function request(path, options = {}) {
@@ -75,23 +90,21 @@ async function request(path, options = {}) {
 
 
 export async function getHomepageContent() {
-  return request('/api/homepage/');
+  const content = await request('/api/homepage/');
+  if (content) cacheWrite(CACHE_KEYS.homepage, content);
+  return content;
 }
 
 export async function getCourses() {
   try {
     const list = await request('/api/courses/');
     if (Array.isArray(list) && list.length > 0) {
-      try {
-        localStorage.setItem('twige_cached_all_courses', JSON.stringify(list));
-      } catch (_) {}
+      cacheWrite(CACHE_KEYS.courses, list);
     }
     return list;
   } catch (err) {
-    try {
-      const cached = localStorage.getItem('twige_cached_all_courses');
-      if (cached) return JSON.parse(cached);
-    } catch (_) {}
+    const cached = cacheRead(CACHE_KEYS.courses);
+    if (Array.isArray(cached)) return cached;
     throw err;
   }
 }
@@ -100,24 +113,19 @@ export async function getCourse(id) {
   try {
     const course = await request(`/api/courses/${id}/`);
     if (course && course.id) {
-      try {
-        localStorage.setItem(`twige_course_meta_${course.id}`, JSON.stringify(course));
-      } catch (_) {}
+      cacheWrite(CACHE_KEYS.course(course.id), course);
     }
     return course;
   } catch (err) {
     // Instant fallback if network request fails or times out
-    try {
-      const cachedCourse = localStorage.getItem(`twige_course_meta_${id}`);
-      if (cachedCourse) return JSON.parse(cachedCourse);
+    const cachedCourse = cacheRead(CACHE_KEYS.course(id));
+    if (cachedCourse) return cachedCourse;
 
-      const allCached = localStorage.getItem('twige_cached_all_courses');
-      if (allCached) {
-        const list = JSON.parse(allCached);
-        const match = list.find((c) => String(c.id) === String(id));
-        if (match) return match;
-      }
-    } catch (_) {}
+    const allCached = cacheRead(CACHE_KEYS.courses);
+    if (Array.isArray(allCached)) {
+      const match = allCached.find((c) => String(c.id) === String(id));
+      if (match) return match;
+    }
     throw err;
   }
 }
@@ -226,7 +234,9 @@ export async function registerUser(payload) {
 export async function getEnrollments() {
   // Callers already handle failures; surface the error so auth issues aren't
   // silently reported as "no enrollment" (which would prompt users to pay twice).
-  return request('/api/enrollments/');
+  const list = await request('/api/enrollments/');
+  if (Array.isArray(list)) cacheWrite(CACHE_KEYS.enrollments, list);
+  return list;
 }
 
 export async function startAfripayCheckout(payload) {

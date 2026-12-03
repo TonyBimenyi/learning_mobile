@@ -5,6 +5,37 @@ export function getVideoPreview(lesson) {
   return 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80';
 }
 
+/**
+ * Public R2 base (e.g. https://pub-xxxx.r2.dev) inferred from a course's
+ * thumbnail or any lesson video URL. Key-only lessons can then play straight
+ * from the public bucket even when the backend video proxy is unavailable.
+ */
+export function getR2PublicBase(course) {
+  if (!course) return '';
+  const candidates = [course.thumbnail];
+  (course.curriculum || []).forEach((lesson) => {
+    if (lesson && typeof lesson === 'object' && lesson.videoUrl) candidates.push(lesson.videoUrl);
+  });
+  for (const candidate of candidates) {
+    try {
+      const url = new URL(String(candidate));
+      if (/(^|\.)r2\.dev$/i.test(url.hostname)) return url.origin;
+    } catch (_) {}
+  }
+  return '';
+}
+
+/** Direct public video URL for a lesson, deriving it from `videoKey` if needed. */
+export function getPublicVideoUrl(lesson, course) {
+  if (!lesson) return '';
+  if (lesson.videoUrl) return String(lesson.videoUrl);
+  const key = String(lesson.videoKey || '').trim().replace(/^\/+/, '');
+  if (!key) return '';
+  const base = getR2PublicBase(course);
+  if (!base) return '';
+  return base + '/' + key.split('/').map(encodeURIComponent).join('/');
+}
+
 export function getCategoryIcon(category) {
   const name = String(category || '').toLowerCase();
   if (name.includes('ai') || name.includes('artificial')) return 'fa-solid fa-wand-magic-sparkles';

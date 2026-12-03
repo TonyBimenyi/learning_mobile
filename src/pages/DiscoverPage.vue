@@ -208,6 +208,10 @@ import CardSkeleton from '@/components/CardSkeleton.vue';
 import SkeletonLoader from '@/components/SkeletonLoader.vue';
 import { getCourses } from '@/services/api';
 import { formatCurrency, getCategories } from '@/services/course-helpers';
+import { CACHE_KEYS, cacheIsFresh, cacheRead } from '@/services/contentCache';
+
+// Catalog changes rarely; reuse the saved list for a few minutes.
+const DISCOVER_CACHE_TTL = 5 * 60 * 1000;
 
 export default {
   name: 'DiscoverPage',
@@ -219,13 +223,16 @@ export default {
     SkeletonLoader,
   },
   data() {
+    const cachedCourses = cacheRead(CACHE_KEYS.courses);
+    const hasCachedCourses = Array.isArray(cachedCourses) && cachedCourses.length > 0;
     return {
-      courses: [],
+      // Paint the saved catalog immediately instead of a skeleton.
+      courses: hasCachedCourses ? cachedCourses : [],
       searchQuery: this.$route.query.q || '',
       activeCategory: this.$route.query.category || '',
       activeLevel: '',
       showFilters: false,
-      isLoading: true,
+      isLoading: !hasCachedCourses,
     };
   },
   computed: {
@@ -269,13 +276,19 @@ export default {
     this.loadCourses();
   },
   methods: {
-    async loadCourses() {
-      this.isLoading = true;
+    async loadCourses({ force = false } = {}) {
+      const fresh = cacheIsFresh(CACHE_KEYS.courses, DISCOVER_CACHE_TTL);
+      if (!force && this.courses.length && fresh) {
+        this.isLoading = false;
+        return;
+      }
+      if (!this.courses.length) this.isLoading = true;
       try {
-        this.courses = (await getCourses()) || [];
+        const courses = await getCourses();
+        if (Array.isArray(courses) && courses.length) this.courses = courses;
       } catch (err) {
         console.warn('Could not load courses', err);
-        this.courses = [];
+        if (!this.courses.length) this.courses = [];
       } finally {
         this.isLoading = false;
       }

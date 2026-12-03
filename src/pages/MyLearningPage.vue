@@ -340,6 +340,7 @@ import CardSkeleton from '@/components/CardSkeleton.vue';
 import SkeletonLoader from '@/components/SkeletonLoader.vue';
 import { getCourses, getEnrollments } from '@/services/api';
 import { getCourseProgress } from '@/services/course-helpers';
+import { CACHE_KEYS, cacheRead, cacheWrite } from '@/services/contentCache';
 import { getContinueWatchingList, getProgressMap } from '@/services/storage';
 import {
   getAllDownloads,
@@ -354,13 +355,16 @@ export default {
   setup() {
     const router = useRouter();
     const route = useRoute();
-    const courses = ref([]);
-    const enrollments = ref([]);
+    // Hydrate from the saved dashboard so switching tabs is instant.
+    const cachedCourses = cacheRead(CACHE_KEYS.courses);
+    const cachedEnrollments = cacheRead(CACHE_KEYS.enrollments);
+    const courses = ref(Array.isArray(cachedCourses) ? cachedCourses : []);
+    const enrollments = ref(Array.isArray(cachedEnrollments) ? cachedEnrollments : []);
     const progressMap = ref(getProgressMap());
     const activeTab = ref(route.query.tab === 'downloads' ? 'downloads' : 'courses');
     const downloads = ref([]);
     const totalStorageUsed = ref('0 B');
-    const isLoading = ref(true);
+    const isLoading = ref(!courses.value.length && !enrollments.value.length);
 
     const continueWatching = computed(() => {
       // Read progressMap so this recomputes when lesson progress is saved.
@@ -375,15 +379,24 @@ export default {
       enrollments.value.map((enrollment) => enrollment.courseId)
     );
 
+    const confirmedEnrollmentIds = computed(() =>
+      enrollments.value
+        .filter((entry) => String(entry.paymentStatus || '').toLowerCase() === 'success')
+        .map((entry) => entry.courseId)
+    );
+
     // Access comes from the backend (confirmed AfripayResponse), not from the
     // local payment-status string. A paid course appears only once unlocked.
+    // A successful paymentStatus on a server enrollment is the same callback
+    // confirmation, so also show courses whose cached `hasAccess` is stale.
     const activeCourses = computed(() => {
       const progressCourseIds = [...new Set(continueWatching.value.map((entry) => entry.courseId))];
       return courses.value.filter((course) => {
+        const confirmed = confirmedEnrollmentIds.value.includes(course.id);
         const hasAccess = typeof course.hasAccess === 'boolean'
           ? course.hasAccess
           : enrolledCourseIds.value.includes(course.id);
-        if (!hasAccess) return false;
+        if (!hasAccess && !confirmed) return false;
         return Number(course.price || 0) === 0
           || enrolledCourseIds.value.includes(course.id)
           || progressCourseIds.includes(course.id);
@@ -395,18 +408,31 @@ export default {
     );
 
     const loadDashboard = async () => {
-      isLoading.value = true;
+      if (!courses.value.length && !enrollments.value.length) isLoading.value = true;
       try {
         const [c, e] = await Promise.all([
           getCourses().catch(() => []),
-          getEnrollments().catch(() => []),
+          getEnrollments().catch(() => null),
         ]);
-        courses.value = c || [];
-        enrollments.value = e || [];
+        if (Array.isArray(c) && c.length) courses.value = c;
+        if (Array.isArray(e)) {
+          enrollments.value = e;
+          cacheWrite(CACHE_KEYS.enrollments, e);
+        }
+        // A paid course can be cached with `hasAccess: false` from before the
+        // callback landed. Re-fetch it so the freshly confirmed course is shown
+        // with its real access flag.
+        const stale = (c || []).find((course) => (
+          course.hasAccess === false
+          && confirmedEnrollmentIds.value.includes(course.id)
+        ));
+        if (stale) {
+          const fresh = await getCourses().catch(() => []);
+          if (fresh && fresh.length) courses.value = fresh;
+        }
       } catch (err) {
         console.warn('Could not load learning dashboard', err);
-        courses.value = [];
-        enrollments.value = [];
+        // Keep whatever cached data is already on screen.
       } finally {
         isLoading.value = false;
       }

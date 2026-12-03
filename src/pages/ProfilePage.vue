@@ -559,16 +559,25 @@ import {
 } from '@/services/storage';
 import { clearAllDownloads, getAllDownloads, getTotalOfflineStorageUsage } from '@/services/downloads';
 import { setTheme } from '@/services/theme';
+import { CACHE_KEYS, cacheIsFresh, cacheRead, cacheWrite } from '@/services/contentCache';
 import { languageOptions, translations } from '@/data/translations';
+
+// Profile data (name, stats, enrollments) changes rarely; reuse it briefly.
+const PROFILE_CACHE_TTL = 3 * 60 * 1000;
 
 export default {
   name: 'ProfilePage',
   components: { BottomNav, IonContent, IonPage, SkeletonCard, SkeletonLoader },
   setup() {
     const router = useRouter();
-    const isLoading = ref(true);
-    const user = ref(null);
-    const enrollments = ref([]);
+    const hasIdentity = (value) => Boolean(value?.id || value?.extId);
+    const cachedUser = getStoredUser();
+    const cachedEnrollments = cacheRead(CACHE_KEYS.enrollments);
+    const user = ref(hasIdentity(cachedUser) ? cachedUser : null);
+    const enrollments = ref(Array.isArray(cachedEnrollments) ? cachedEnrollments : []);
+    // Only show the full-page skeleton on a truly cold start; cached data paints
+    // instantly and revalidates in the background.
+    const isLoading = ref(!user.value && !enrollments.value.length);
     const form = ref({ whatsapp: '', specialty: '', bio: '', avatar: '' });
     const settings = ref(getSettings());
     const currentTheme = ref(settings.value.theme || 'light');
@@ -741,22 +750,28 @@ export default {
     };
 
     const loadProfile = async () => {
-      isLoading.value = true;
+      // Seed from cache so switching tabs never blanks the page.
+      const cached = getStoredUser();
+      if (hasIdentity(cached) && !hasIdentity(user.value)) user.value = cached;
+      // Cached profile + enrollments are still fresh — skip the network entirely.
+      if (user.value && cacheIsFresh(CACHE_KEYS.enrollments, PROFILE_CACHE_TTL)) {
+        isLoading.value = false;
+        return;
+      }
+      if (!user.value && !enrollments.value.length) isLoading.value = true;
       try {
-        // Seed from the cached user so switching tabs never blanks the page.
-        const cached = getStoredUser();
-        const hasId = (value) => Boolean(value?.id || value?.extId);
-        if (hasId(cached)) user.value = cached;
-
         const [u, e] = await Promise.all([
           getCurrentUser().catch(() => null),
-          getEnrollments().catch(() => []),
+          getEnrollments().catch(() => null),
         ]);
 
-        enrollments.value = e || [];
+        if (Array.isArray(e)) {
+          enrollments.value = e;
+          cacheWrite(CACHE_KEYS.enrollments, e);
+        }
 
-        if (hasId(u) || hasId(cached)) {
-          const profile = hasId(u) ? u : cached;
+        if (hasIdentity(u) || hasIdentity(cached)) {
+          const profile = hasIdentity(u) ? u : cached;
           user.value = profile;
           form.value = {
             whatsapp: profile?.whatsapp || '',

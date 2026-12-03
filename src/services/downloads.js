@@ -5,7 +5,9 @@
  * preventing external extraction or file sharing while allowing full in-app offline playback.
  */
 
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { getApiBaseUrl, getToken } from './storage';
+import { getPublicVideoUrl } from './course-helpers';
 
 const DB_NAME = 'twige_offline_vault';
 const DB_VERSION = 2;
@@ -32,6 +34,45 @@ function resolveVideoUrl(url) {
   return `${base}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
+/**
+ * On the Vite dev server, rewrite public R2 URLs to the same-origin
+ * `/r2-media` proxy (configured in vite.config.js). The bucket has no CORS
+ * headers, so a browser `fetch()` straight to `pub-*.r2.dev` is blocked.
+ * Production/native builds are untouched.
+ */
+function viaDevProxy(url) {
+  if (!import.meta.env.DEV || !url) return url;
+  try {
+    const parsed = new URL(url, typeof window !== 'undefined' ? window.location.href : undefined);
+    if (/(^|\.)r2\.dev$/i.test(parsed.hostname)) {
+      return `/r2-media${parsed.pathname}${parsed.search}`;
+    }
+  } catch (_) {}
+  return url;
+}
+
+/** True when a URL points at a different origin than the current page. */
+function isCrossOrigin(url) {
+  if (typeof window === 'undefined') return false;
+  try {
+    const parsed = new URL(url, window.location.href);
+    return parsed.origin !== window.location.origin;
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Headers for public media: no auth (R2 rejects/ignores it, and it forces a preflight). */
+function buildMediaHeaders(url) {
+  const value = String(url || '');
+  if (value.startsWith('/r2-media')) return {};
+  try {
+    const host = new URL(value, typeof window !== 'undefined' ? window.location.href : undefined).hostname;
+    if (/(^|\.)r2\.dev$/i.test(host)) return {};
+  } catch (_) {}
+  return buildFetchHeaders();
+}
+
 /** Build fetch headers with auth token + ngrok bypass */
 function buildFetchHeaders() {
   const base = getBaseUrl();
@@ -41,6 +82,65 @@ function buildFetchHeaders() {
   if (token) headers.set('Authorization', `Token ${token}`);
   if (isNgrok) headers.set('ngrok-skip-browser-warning', 'true');
   return headers;
+}
+
+/** Convert a base64 payload returned by the native HTTP bridge into a Blob. */
+function base64ToBlob(base64, mime) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime || 'video/mp4' });
+}
+
+/** Pick a response header case-insensitively. */
+function headerValue(headers, name) {
+  if (!headers) return '';
+  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
+  return key ? String(headers[key]) : '';
+}
+
+/** Plain header object for the native bridge; public CDN URLs need no auth. */
+function nativeHeaders(url) {
+  const obj = {};
+  try {
+    const host = new URL(url).hostname;
+    if (/(^|\.)r2\.dev$/i.test(host)) return obj;
+  } catch (_) {}
+  buildFetchHeaders().forEach((value, key) => { obj[key] = value; });
+  return obj;
+}
+
+/**
+ * Download a video through Capacitor's native HTTP bridge. A WebView `fetch()`
+ * to the public R2 domain is blocked by CORS because the bucket sends no
+ * Access-Control-Allow-Origin header; native requests are not subject to CORS.
+ */
+async function fetchVideoBlobNative(url, controller) {
+  const res = await CapacitorHttp.get({
+    url,
+    responseType: 'blob',
+    headers: nativeHeaders(url),
+    connectTimeout: 30000,
+    readTimeout: 180000,
+  });
+  if (controller && controller.signal.aborted) {
+    throw new DOMException('Download cancelled', 'DownloadCancelledError');
+  }
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Failed to download video: ${res.status}`);
+  }
+  const mime = headerValue(res.headers, 'content-type') || 'video/mp4';
+  if (typeof res.data === 'string') {
+    const comma = res.data.indexOf(',');
+    const base64 = res.data.startsWith('data:') && comma !== -1
+      ? res.data.slice(comma + 1)
+      : res.data;
+    return base64ToBlob(base64, mime);
+  }
+  if (Array.isArray(res.data)) {
+    return new Blob([new Uint8Array(res.data)], { type: mime });
+  }
+  return new Blob([res.data], { type: mime });
 }
 
 /** Validate the response is actually a video (not ngrok HTML warning or error page) */
@@ -62,10 +162,20 @@ function assertVideoResponse(response, url) {
 async function cacheImageAsDataUrl(url) {
   if (!url || url.startsWith('data:')) return url;
   try {
-    const fullUrl = resolveVideoUrl(url);
-    const resp = await fetch(fullUrl, { headers: buildFetchHeaders() });
-    if (!resp.ok) return url;
-    const blob = await resp.blob();
+    const absolute = resolveVideoUrl(url);
+    const candidate = Capacitor.isNativePlatform() ? absolute : viaDevProxy(absolute);
+    // A cross-origin image with no CORS headers can never be read by a WebView
+    // fetch. Keep the original URL instead of logging a network error.
+    if (!Capacitor.isNativePlatform() && isCrossOrigin(candidate)) return url;
+
+    let blob;
+    if (Capacitor.isNativePlatform()) {
+      blob = await fetchVideoBlobNative(candidate);
+    } else {
+      const resp = await fetch(candidate);
+      if (!resp.ok) return url;
+      blob = await resp.blob();
+    }
     return await new Promise((resolve) => {
       const reader = new FileReader();
       reader.onloadend = () => resolve(reader.result || url);
@@ -219,13 +329,20 @@ export async function saveOfflineCourse(course) {
       savedAt: new Date().toISOString(),
     };
 
+    // Vue passes reactive proxies (e.g. course.skills) which IndexedDB cannot
+    // structured-clone. Store a plain JSON snapshot instead.
+    let plainRecord = courseRecord;
+    try {
+      plainRecord = JSON.parse(JSON.stringify(courseRecord));
+    } catch (_) {}
+
     // 1. Save in IndexedDB
     try {
       const db = await getDB();
       await new Promise((resolve, reject) => {
         const tx = db.transaction(COURSE_STORE_NAME, 'readwrite');
         const store = tx.objectStore(COURSE_STORE_NAME);
-        const req = store.put(courseRecord);
+        const req = store.put(plainRecord);
         req.onsuccess = () => resolve(true);
         req.onerror = () => reject(req.error);
       });
@@ -235,10 +352,10 @@ export async function saveOfflineCourse(course) {
 
     // 2. Synchronous fallback in localStorage
     try {
-      localStorage.setItem(`twige_course_meta_${course.id}`, JSON.stringify(courseRecord));
+      localStorage.setItem(`twige_course_meta_${course.id}`, JSON.stringify(plainRecord));
     } catch (_) {}
 
-    return courseRecord;
+    return plainRecord;
   } catch (err) {
     console.error('Failed to save offline course details:', err);
     return null;
@@ -469,23 +586,26 @@ export async function downloadLessonVideo(lesson, course, onProgress = null) {
   const lessonIndex = lesson.lessonIndex !== undefined ? lesson.lessonIndex : 0;
   const lessonId = getLessonIdentifier(course.id, lesson, lessonIndex);
 
-  // Determine best URL: prefer streamUrl (same origin proxy, avoiding browser CORS restrictions)
-  let videoUrl = lesson.streamUrl;
-  if (!videoUrl && lesson.videoKey) {
-    videoUrl = `/api/videos/stream/?key=${encodeURIComponent(lesson.videoKey)}`;
-  }
-  if (!videoUrl) {
-    videoUrl = lesson.videoUrl || lesson.source;
-  }
+  // Determine best URL. Prefer the public bucket URL (derived from videoKey
+  // when the API did not attach one); fall back to the backend proxy, which is
+  // only usable when R2 credentials are configured on the server.
+  const publicUrl = getPublicVideoUrl(lesson, course)
+    || lesson.videoUrl
+    || lesson.source
+    || '';
+  const proxyPath = lesson.streamUrl
+    || (lesson.videoKey ? `/api/videos/stream/?key=${encodeURIComponent(lesson.videoKey)}` : '');
+  const proxyUrl = proxyPath ? resolveVideoUrl(proxyPath) : '';
+
+  // In `npm run dev` the public URL goes through Vite's /r2-media proxy so a
+  // browser fetch isn't blocked by the bucket's missing CORS headers.
+  let videoUrl = publicUrl ? viaDevProxy(resolveVideoUrl(publicUrl)) : proxyUrl;
 
   if (!videoUrl) {
     throw new Error('No video source available for this lesson.');
   }
 
-  // Resolve to absolute URL — critical on Android APK where relative URLs
-  // resolve to localhost (the Capacitor WebView) instead of the real server.
-  videoUrl = resolveVideoUrl(videoUrl);
-  const altUrl = lesson.videoUrl ? resolveVideoUrl(lesson.videoUrl) : null;
+  const altUrl = publicUrl && proxyUrl && proxyUrl !== videoUrl ? proxyUrl : null;
 
   // Prevent duplicate simultaneous downloads
   if (activeDownloads.has(lessonId)) {
@@ -503,61 +623,80 @@ export async function downloadLessonVideo(lesson, course, onProgress = null) {
       // Save complete course metadata and thumbnail offline in parallel
       saveOfflineCourse(course).catch(() => {});
 
-      let response;
-      try {
-        response = await fetch(videoUrl, { headers: buildFetchHeaders(), signal: controller.signal });
-      } catch (fetchErr) {
-        if (controller.signal.aborted) throw fetchErr;
-        if (altUrl && videoUrl !== altUrl) {
-          response = await fetch(altUrl, { headers: buildFetchHeaders(), signal: controller.signal });
-        } else {
-          throw fetchErr;
-        }
-      }
-
-      // If initial response was not ok (e.g., 404/502) and an alternative videoUrl exists, try it as fallback
-      if (!response.ok && altUrl && videoUrl !== altUrl) {
-        try {
-          const fallbackResp = await fetch(altUrl, { headers: buildFetchHeaders(), signal: controller.signal });
-          if (fallbackResp.ok) {
-            response = fallbackResp;
-          }
-        } catch (_) {
-          // ignore fallback error and report original
-        }
-      }
-
-      // Validate: throws if response is an HTML error page (e.g. ngrok warning)
-      assertVideoResponse(response, videoUrl);
-
-      const contentLength = Number(response.headers.get('content-length')) || 0;
-      const reader = response.body ? response.body.getReader() : null;
       let blob;
 
-      if (reader && contentLength) {
-        const chunks = [];
-        let received = 0;
-
-        while (true) {
-          if (controller.signal.aborted) throw new DOMException('Download cancelled', 'DownloadCancelledError');
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          received += value.length;
-          const percent = Math.min(100, Math.round((received / contentLength) * 100));
-
-          activeProgress.set(lessonId, percent);
-          if (onProgress) onProgress(percent);
-          emitDownloadsUpdate({ lessonId, status: 'downloading', percent });
+      if (Capacitor.isNativePlatform()) {
+        // Native HTTP bypasses WebView CORS, so the public R2 URL works even
+        // though the bucket sends no Access-Control-Allow-Origin header.
+        try {
+          blob = await fetchVideoBlobNative(videoUrl, controller);
+        } catch (nativeErr) {
+          if (controller.signal.aborted) throw nativeErr;
+          if (altUrl && videoUrl !== altUrl) {
+            blob = await fetchVideoBlobNative(altUrl, controller);
+          } else {
+            throw nativeErr;
+          }
         }
-
-        const mimeType = response.headers.get('content-type') || 'video/mp4';
-        blob = new Blob(chunks, { type: mimeType });
-      } else {
-        // Fallback if streaming body or content-length is absent
-        blob = await response.blob();
         activeProgress.set(lessonId, 100);
         if (onProgress) onProgress(100);
+        emitDownloadsUpdate({ lessonId, status: 'downloading', percent: 100 });
+      } else {
+        let response;
+        try {
+          response = await fetch(videoUrl, { headers: buildMediaHeaders(videoUrl), signal: controller.signal });
+        } catch (fetchErr) {
+          if (controller.signal.aborted) throw fetchErr;
+          if (altUrl && videoUrl !== altUrl) {
+            response = await fetch(altUrl, { headers: buildMediaHeaders(altUrl), signal: controller.signal });
+          } else {
+            throw fetchErr;
+          }
+        }
+
+        // If initial response was not ok (e.g., 404/502) and an alternative videoUrl exists, try it as fallback
+        if (!response.ok && altUrl && videoUrl !== altUrl) {
+          try {
+            const fallbackResp = await fetch(altUrl, { headers: buildMediaHeaders(altUrl), signal: controller.signal });
+            if (fallbackResp.ok) {
+              response = fallbackResp;
+            }
+          } catch (_) {
+            // ignore fallback error and report original
+          }
+        }
+
+        // Validate: throws if response is an HTML error page (e.g. ngrok warning)
+        assertVideoResponse(response, videoUrl);
+
+        const contentLength = Number(response.headers.get('content-length')) || 0;
+        const reader = response.body ? response.body.getReader() : null;
+
+        if (reader && contentLength) {
+          const chunks = [];
+          let received = 0;
+
+          while (true) {
+            if (controller.signal.aborted) throw new DOMException('Download cancelled', 'DownloadCancelledError');
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.length;
+            const percent = Math.min(100, Math.round((received / contentLength) * 100));
+
+            activeProgress.set(lessonId, percent);
+            if (onProgress) onProgress(percent);
+            emitDownloadsUpdate({ lessonId, status: 'downloading', percent });
+          }
+
+          const mimeType = response.headers.get('content-type') || 'video/mp4';
+          blob = new Blob(chunks, { type: mimeType });
+        } else {
+          // Fallback if streaming body or content-length is absent
+          blob = await response.blob();
+          activeProgress.set(lessonId, 100);
+          if (onProgress) onProgress(100);
+        }
       }
 
       const db = await getDB();
