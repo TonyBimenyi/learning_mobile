@@ -199,7 +199,7 @@
         <!-- ── About ─────────────────────────────────────────────── -->
         <section class="surface-card settings-card settings-about">
           <div class="settings-about__brand">
-            <span class="settings-about__mark"><i class="fa-solid fa-graduation-cap"></i></span>
+            <span class="settings-about__mark"><img :src="logoGlyph" alt="" aria-hidden="true" /></span>
             <div>
               <strong>{{ t('appNameFull') }}</strong>
               <small>{{ t('appTagline') }}</small>
@@ -227,12 +227,14 @@ import {
 } from '@/services/storage';
 import { setTheme } from '@/services/theme';
 import { showToast } from '@/services/toast';
+import logoGlyph from '@/assets/logo-glyph.svg';
 
 export default {
   name: 'SettingsPage',
   components: { IonContent, IonPage },
   data() {
     return {
+      logoGlyph,
       user: getStoredUser() || {},
       isLoggedIn: Boolean(getToken()),
       settings: getSettings(),
@@ -804,10 +806,16 @@ export default {
   display: grid;
   place-items: center;
   border-radius: var(--radius-md);
-  background: var(--brand-gradient);
+  background: #14234b;
   color: #ffffff;
   font-size: 1.05rem;
   box-shadow: var(--shadow-brand-sm);
+}
+
+.settings-about__mark img {
+  width: 27px;
+  height: 27px;
+  display: block;
 }
 
 .settings-about__brand strong {

@@ -1,18 +1,14 @@
 <template>
   <!-- Splash Screen Overlay -->
   <transition name="splash-fade">
-    <div v-if="showSplash" class="splash-screen">
-      <div class="splash-content">
-        <div class="splash-logo-ring">
-          <div class="splash-logo-inner">
-            <i class="fa-solid fa-graduation-cap"></i>
-          </div>
-        </div>
-        <h1 class="splash-title">MenyAcademy</h1>
-        <p class="splash-tagline">Learn. Grow. Succeed.</p>
+    <div v-if="showSplash" class="splash-screen" role="status" aria-label="MenyAcademy is loading">
+      <img class="splash-logo" :src="logoDark" alt="MenyAcademy — Learn. Know. Grow." />
+
+      <div class="splash-footer">
         <div class="splash-loader">
-          <div class="splash-loader-bar"></div>
+          <span class="splash-loader__bar"></span>
         </div>
+        <div class="splash-loader__caption">{{ t('preparingSpace') }}</div>
       </div>
     </div>
   </transition>
@@ -42,6 +38,7 @@ import { onMounted, ref, watch } from 'vue';
 import AppToast from '@/components/AppToast.vue';
 import MiniVideoPlayer from '@/components/MiniVideoPlayer.vue';
 import { stopMiniPlayer } from '@/services/miniPlayer';
+import logoDark from '@/assets/logo-dark.svg';
 
 export default {
   name: 'AppRoot',
@@ -143,6 +140,7 @@ export default {
     return {
       showSplash,
       showExitToast,
+      logoDark,
     };
   },
 };
@@ -157,112 +155,100 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(145deg, #0f172a 0%, #1e1b4b 50%, #312e81 100%);
+  padding: calc(env(safe-area-inset-top, 0px) + 32px) 24px calc(env(safe-area-inset-bottom, 0px) + 40px);
+  overflow: hidden;
+  background: #14234b;
+  color: #f4eee3;
+  isolation: isolate;
 }
 
-.splash-content {
+/* Faint film grain so the flat brand navy doesn't band. */
+.splash-screen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.045'/%3E%3C/svg%3E");
+}
+
+/* The actual MenyAcademy lockup */
+.splash-logo {
+  display: block;
+  width: min(74vw, 312px);
+  height: auto;
+  animation: splashLogoIn 0.65s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+@keyframes splashLogoIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.splash-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 56px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  animation: splash-enter 0.6s ease-out;
+  gap: 12px;
+  animation: splashFooterIn 0.6s ease-out 0.35s both;
 }
 
-@keyframes splash-enter {
-  from {
-    opacity: 0;
-    transform: scale(0.85) translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
+@keyframes splashFooterIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Logo Ring */
-.splash-logo-ring {
-  width: 110px;
-  height: 110px;
-  border-radius: 50%;
-  background: conic-gradient(
-    from 0deg,
-    #6366f1,
-    #a78bfa,
-    #818cf8,
-    #6366f1
-  );
-  padding: 4px;
-  animation: splash-spin 2.5s linear infinite;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-@keyframes splash-spin {
-  to { transform: rotate(360deg); }
-}
-
-.splash-logo-inner {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: #1e1b4b;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 2.5rem;
-  color: #a78bfa;
-}
-
-/* Title */
-.splash-title {
-  margin: 0;
-  font-family: 'Outfit', sans-serif;
-  font-size: 2rem;
-  font-weight: 800;
-  color: #ffffff;
-  letter-spacing: -0.02em;
-  text-align: center;
-}
-
-.splash-tagline {
-  margin: 0;
-  font-size: 0.95rem;
-  font-weight: 500;
-  color: rgba(167, 139, 250, 0.8);
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-}
-
-/* Loading Bar */
 .splash-loader {
-  width: 160px;
-  height: 4px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.12);
+  width: 124px;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(244, 238, 227, 0.15);
   overflow: hidden;
-  margin-top: 12px;
 }
 
-.splash-loader-bar {
-  width: 40%;
+.splash-loader__bar {
+  display: block;
+  width: 42%;
   height: 100%;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #6366f1, #a78bfa);
-  animation: splash-load 1.4s ease-in-out infinite;
+  border-radius: 3px;
+  background: #f5a623;
+  animation: splash-load 1.5s cubic-bezier(0.55, 0.1, 0.45, 0.9) infinite;
 }
 
 @keyframes splash-load {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(400%); }
+  0%   { transform: translateX(-55%); }
+  100% { transform: translateX(190%); }
+}
+
+.splash-loader__caption {
+  max-width: min(84vw, 340px);
+  text-align: center;
+  line-height: 1.5;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: rgba(244, 238, 227, 0.5);
 }
 
 /* Fade-out transition for splash */
 .splash-fade-leave-active {
-  transition: opacity 0.5s ease;
+  transition: opacity 0.45s ease;
 }
 .splash-fade-leave-to {
   opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-logo,
+  .splash-footer,
+  .splash-loader__bar {
+    animation: none !important;
+  }
 }
 
 /* ── Exit Toast ── */

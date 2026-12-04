@@ -524,7 +524,7 @@
           <!-- App Version & Legal Info Footer -->
           <footer class="profile-app-footer">
             <div class="app-brand-pill">
-              <span class="brand-dot"></span>
+              <img class="app-brand-pill__glyph" :src="logoGlyph" alt="" aria-hidden="true" />
               <strong>{{ t('appNameFull') }}</strong>
               <span>v1.3.0 &bull; {{ currentTheme === 'dark' ? 'Dark Edition' : 'Light Edition' }}</span>
             </div>
@@ -561,6 +561,7 @@ import { clearAllDownloads, getAllDownloads, getTotalOfflineStorageUsage } from 
 import { setTheme } from '@/services/theme';
 import { CACHE_KEYS, cacheIsFresh, cacheRead, cacheWrite } from '@/services/contentCache';
 import { languageOptions, translations } from '@/data/translations';
+import logoGlyph from '@/assets/logo-glyph.svg';
 
 // Profile data (name, stats, enrollments) changes rarely; reuse it briefly.
 const PROFILE_CACHE_TTL = 3 * 60 * 1000;
@@ -853,6 +854,7 @@ export default {
     });
 
     return {
+      logoGlyph,
       isLoading,
       user,
       enrollments,
@@ -2040,12 +2042,11 @@ input:focus-visible + .slider {
   color: var(--text-secondary);
 }
 
-.brand-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--brand-light);
-  box-shadow: 0 0 8px var(--brand-light);
+.app-brand-pill__glyph {
+  width: 17px;
+  height: 17px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .app-brand-pill strong {

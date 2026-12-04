@@ -173,6 +173,7 @@ export const translations = {
 
     // Loading / empty states
     loadingCourse: 'Loading course...',
+    preparingSpace: 'Preparing your learning space',
     preparingCourse: 'Preparing course and video details...',
     courseUnavailableOffline: 'Course Unavailable Offline',
     offlineFallbackText: 'This course has not been downloaded for offline viewing yet. Connect to the internet or view your downloaded lessons.',
@@ -604,6 +605,7 @@ export const translations = {
 
     // Loading / empty states
     loadingCourse: 'Chargement du cours...',
+    preparingSpace: 'Préparation de votre espace d’apprentissage',
     preparingCourse: 'Préparation du cours et de la vidéo...',
     courseUnavailableOffline: 'Cours indisponible hors ligne',
     offlineFallbackText: 'Ce cours na pas encore été téléchargé pour une lecture hors ligne. Connectez-vous à internet ou consultez vos leçons téléchargées.',
@@ -1010,6 +1012,7 @@ export const translations = {
     emptyComment: 'Icyivugo ntikiba ubusa.',
 
     loadingCourse: 'Irakurura isomo...',
+    preparingSpace: 'Turategura ahantu ho kwigira',
     preparingCourse: 'Irategura isomo na video...',
     courseUnavailableOffline: 'Isomo ntiriboneka nta interineti',
     offlineFallbackText: 'Iyi somo ntiyaturuwe kugira irebwe nta interineti. Huza n’interineti canke raba amasomo waturuye.',

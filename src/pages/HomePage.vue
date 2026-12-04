@@ -22,7 +22,7 @@
           <div class="home-hero__top">
             <div class="home-hero__greeting">
               <div class="home-hero__tag">
-                <span class="pulse-dot"></span>
+                <img class="hero-glyph" :src="logoGlyph" alt="" aria-hidden="true" />
                 <span>{{ t('appName') }}</span>
               </div>
               <h1>{{ greetingText }}, {{ firstName }}</h1>
@@ -302,6 +302,7 @@ import {
 } from '@/services/course-helpers';
 import { getContinueWatchingList, getStoredUser } from '@/services/storage';
 import { CACHE_KEYS, cacheIsFresh, cacheRead } from '@/services/contentCache';
+import logoGlyph from '@/assets/logo-glyph.svg';
 
 // Skip background revalidation while the cached feed is still this fresh.
 const HOME_CACHE_TTL = 5 * 60 * 1000;
@@ -319,6 +320,7 @@ export default {
   },
   data() {
     return {
+      logoGlyph,
       homepageContent: null,
       courses: [],
       // Paint the signed-in user's name immediately instead of "Learner".
@@ -557,12 +559,11 @@ export default {
   border: 1px solid rgba(255, 255, 255, 0.18);
 }
 
-.pulse-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.3);
+.hero-glyph {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
   animation: pulseAnimation 2s infinite;
 }
 

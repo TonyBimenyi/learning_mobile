@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ system splash icon: the MenyAcademy mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:scaleX="0.395"
+        android:scaleY="0.395"
+        android:translateX="18.45"
+        android:translateY="20.82">
+        <path
+            android:fillColor="#F5A623"
+            android:pathData="M68,30a22,22 0,1 0,44 0a22,22 0,1 0,-44 0z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M14 48 L90 92 L166 48 L166 128 L142 114 L142 90 L90 120 L38 90 L38 114 L14 128 Z" />
+        <path
+            android:fillColor="#7DA2FF"
+            android:pathData="M14 140 L38 126 L90 156 L142 126 L166 140 L90 160 Z" />
+    </group>
+</vector>

@@ -8,8 +8,7 @@
 
           <div class="auth-hero__top">
             <div class="auth-brand">
-              <span class="auth-brand__mark"><i class="fa-solid fa-graduation-cap"></i></span>
-              <span>{{ t('appName') }}</span>
+              <img class="auth-brand__logo" :src="logoLockup" alt="MenyAcademy" />
             </div>
             <div class="auth-hero__actions">
               <RouterLink to="/settings" class="auth-settings" :aria-label="t('settings')">
@@ -161,12 +160,14 @@
 import { translate } from '@/services/i18n';
 import { IonContent, IonPage } from '@ionic/vue';
 import { loginUser, registerUser } from '@/services/api';
+import logoLockup from '@/assets/logo-lockup-dark.svg';
 
 export default {
   name: 'LoginPage',
   components: { IonContent, IonPage },
   data() {
     return {
+      logoLockup,
       mode: 'login',
       form: {
         name: '',
@@ -309,16 +310,10 @@ export default {
   letter-spacing: -0.01em;
 }
 
-.auth-brand__mark {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(10px);
-  font-size: 1.1rem;
+.auth-brand__logo {
+  display: block;
+  height: 46px;
+  width: auto;
 }
 
 .auth-skip {

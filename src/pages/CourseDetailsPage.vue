@@ -1749,7 +1749,7 @@ export default {
   width: 100%;
   margin: 0;
   padding: 14px 0;
-  background: linear-gradient(120deg, var(--brand-soft), transparent 75%);
+  /* background: linear-gradient(120deg, var(--brand-soft), transparent 75%); */
   border-top: 1px solid var(--line);
   box-sizing: border-box;
 }
@@ -1767,7 +1767,7 @@ export default {
   width: 100%;
   margin: 0;
   padding: 12px 0 14px;
-  background: var(--surface-subtle);
+  /* background: var(--surface-subtle); */
   border-top: 1px solid var(--line);
   text-align: left;
   overflow: hidden;
